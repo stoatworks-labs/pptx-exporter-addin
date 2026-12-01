@@ -42,7 +42,7 @@
     "webm-muxer": "^5.1.4"
   },
   "devDependencies": {
-    "@types/node": "^26.6.6",
+    "@types/node": "^26.6.11",
     "@types/office-js": "^1.0.618",
     "fast-png": "^8.0.0",
     "jsdom": "^31.0.1",
