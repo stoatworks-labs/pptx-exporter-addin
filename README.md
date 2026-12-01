@@ -36,7 +36,7 @@ Every option for every format is in the [user guide](docs/USER-GUIDE.md).
 
 ## Download
 
-**[v0.2.0](https://github.com/stoatworks-labs/pptx-exporter-addin/releases/tag/v0.2.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.3.0](https://github.com/stoatworks-labs/pptx-exporter-addin/releases/tag/v0.3.0)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b></summary>
@@ -52,7 +52,7 @@ Every option for every format is in the [user guide](docs/USER-GUIDE.md).
 
 | Build | Download | Size |
 | --- | --- | --- |
-| .exe installer | [`Advanced-Exporter-for-PowerPoint-Setup.exe`](https://github.com/stoatworks-labs/pptx-exporter-addin/releases/latest/download/Advanced-Exporter-for-PowerPoint-Setup.exe) | 170 KB |
+| .exe installer | [`Advanced-Exporter-for-PowerPoint-Setup.exe`](https://github.com/stoatworks-labs/pptx-exporter-addin/releases/latest/download/Advanced-Exporter-for-PowerPoint-Setup.exe) | 190 KB |
 
 </details>
 
