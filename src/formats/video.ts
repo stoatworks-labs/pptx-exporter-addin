@@ -15,7 +15,7 @@ import type { Slide } from '../deck/model'
 import { paletteFor, indexFrame } from '../encode/gif'
 import { ctx2d, makeCanvas, rgba, type AnyCanvas } from '../render/canvas'
 import type { Frame } from '../render/sizing'
-import { background, frameFromValues, sizeOptions, slideSeconds } from './common'
+import { background, expandName, frameFromValues, nameOption, sizeOptions, slideSeconds } from './common'
 import { checkCancel, type ExportContext, type FormatDef, type OptionDef, type Values } from './types'
 
 // ---------------------------------------------------------------- timing
@@ -72,6 +72,30 @@ export function buildTimeline(slides: Slide[], v: Values, fps: number): Timeline
     at += fade + hold
   })
   return { fps, frames: at, shots }
+}
+
+export interface Clip {
+  slide: Slide
+  /** File name without its extension. */
+  name: string
+  /** The slide alone: one shot, as long as the slide stays up, nothing to fade from. */
+  timeline: Timeline
+}
+
+/** One video per slide: each slide for as long as it would have stayed up in
+ * the one video, without the transition into it — there is nothing in the file
+ * to come from. Names that collide (a pattern without the slide number) are
+ * numbered here rather than by the bundle, so a clip and its captions keep the
+ * same name. */
+export function slideClips(ctx: Pick<ExportContext, 'base' | 'slides'>, v: Values, fps: number): Clip[] {
+  const taken = new Set<string>()
+  return ctx.slides.map((slide, i) => {
+    const wanted = expandName(String(v.name ?? ''), ctx, slide, i)
+    let name = wanted
+    for (let n = 2; taken.has(name.toLowerCase()); n++) name = `${wanted} (${n})`
+    taken.add(name.toLowerCase())
+    return { slide, name, timeline: buildTimeline([slide], v, fps) }
+  })
 }
 
 /** A frame's timestamp in microseconds, as WebCodecs and the muxers want it. */
@@ -463,10 +487,65 @@ async function encodeVideo(ctx: ExportContext, v: Values, container: Container):
   }
 
   warnStill(ctx)
-  const timeline = buildTimeline(ctx.slides, v, fps)
-  const minimal = v.framing === 'minimal'
+  const job: Job = {
+    container, codec, config, frame: f, fps, bg: background(v), minimal: v.framing === 'minimal',
+    what: `${label} (${config.codec}, ${width} × ${height}, ${fps} fps, ${(bitrate / 1e6).toFixed(1)} Mbps)`,
+  }
+  const captions = (name: string, timeline: Timeline): boolean => {
+    const cues = captionCues(timeline)
+    if (!cues.length) return false
+    // The BOM is for Windows players that otherwise read SRT as ANSI.
+    if (v.captions === 'srt') ctx.add(`${name}.srt`, `\uFEFF${formatSrt(cues)}`)
+    else ctx.add(`${name}.vtt`, formatVtt(cues))
+    return true
+  }
+  const wantCaptions = v.captions === 'srt' || v.captions === 'vtt'
+
+  if (v.files === 'slides') {
+    const clips = slideClips(ctx, v, fps)
+    const total = clips.reduce((n, c) => n + c.timeline.frames, 0)
+    let done = 0
+    let captioned = 0
+    for (const clip of clips) {
+      checkCancel(ctx.signal)
+      const share = clip.timeline.frames
+      // Only the slide's own label: "Finishing the video" once a slide would flicker.
+      const bytes = await encodeTimeline(ctx, clip.timeline, job, (x, text) => ctx.progress((done + x * share) / total, x < 0.95 ? text : undefined))
+      ctx.add(`${clip.name}.${container}`, bytes)
+      if (wantCaptions && captions(clip.name, clip.timeline)) captioned++
+      done += share
+    }
+    if (wantCaptions && !captioned) ctx.warn('None of these slides have speaker notes, so there are no captions.')
+    else if (wantCaptions && captioned < clips.length) ctx.warn(`${clips.length - captioned} of these ${clips.length} slides have no speaker notes, so ${clips.length - captioned > 1 ? 'those videos have' : 'that video has'} no caption file.`)
+  } else {
+    const timeline = buildTimeline(ctx.slides, v, fps)
+    const bytes = await encodeTimeline(ctx, timeline, job, (x, text) => ctx.progress(x, text))
+    ctx.add(`${ctx.base}.${container}`, bytes)
+    if (wantCaptions && !captions(ctx.base, timeline)) ctx.warn('None of these slides have speaker notes, so there are no captions.')
+  }
+  ctx.progress(1)
+}
+
+/** What every file of one export shares. */
+interface Job {
+  container: Container
+  codec: VideoCodec
+  config: VideoEncoderConfig
+  frame: Frame
+  fps: number
+  bg: string
+  minimal: boolean
+  /** The encoder and its settings, for error messages. */
+  what: string
+}
+
+/** Encode one timeline to one file. Each file gets an encoder of its own: its
+ * first chunk carries the decoder configuration the muxer needs, and its
+ * timestamps start at nought. `report` is 0..1 within this file. */
+async function encodeTimeline(ctx: ExportContext, timeline: Timeline, job: Job, report: (fraction: number, label?: string) => void): Promise<Uint8Array> {
+  const { container, codec, config, frame: f, fps, bg, minimal, what } = job
+  const { width, height } = f
   const sink = await openSink(container, codec, width, height, fps, minimal)
-  const what = `${label} (${config.codec}, ${width} × ${height}, ${fps} fps, ${(bitrate / 1e6).toFixed(1)} Mbps)`
 
   // Durations by timestamp, so the muxer gets each frame's real length.
   const durations = new Map<number, number>()
@@ -507,13 +586,13 @@ async function encodeVideo(ctx: ExportContext, v: Values, container: Container):
       if (p.shot !== shot) {
         shot = p.shot
         const s = timeline.shots[shot].slide
-        ctx.progress((0.95 * p.n) / timeline.frames, `Slide ${s.index + 1}`)
+        report((0.95 * p.n) / timeline.frames, `Slide ${s.index + 1}`)
         still?.close()
         still = null
         prev = cur
-        cur = await ctx.images.frame(s.index, f, background(v))
+        cur = await ctx.images.frame(s.index, f, bg)
       } else if (count % fps === 0) {
-        ctx.progress((0.95 * p.n) / timeline.frames)
+        report((0.95 * p.n) / timeline.frames)
       }
       const timestamp = frameUs(p.n, fps)
       const duration = frameUs(p.n + p.length, fps) - timestamp
@@ -550,7 +629,7 @@ async function encodeVideo(ctx: ExportContext, v: Values, container: Container):
     still?.close()
     still = null
 
-    ctx.progress(0.96, 'Finishing the video')
+    report(0.96, 'Finishing the video')
     try {
       await enc.flush()
     } catch (e) {
@@ -559,23 +638,12 @@ async function encodeVideo(ctx: ExportContext, v: Values, container: Container):
     if (failure) throw failure
     enc.close()
 
-    ctx.progress(0.98, `Writing the ${container.toUpperCase()}`)
-    let bytes: Uint8Array
+    report(0.98, `Writing the ${container.toUpperCase()}`)
     try {
-      bytes = sink.finish()
+      return sink.finish()
     } catch (e) {
       throw new Error(`Couldn't finish the ${container.toUpperCase()} file (${what}): ${messageOf(e)}`)
     }
-    ctx.add(`${ctx.base}.${container}`, bytes)
-
-    if (v.captions === 'srt' || v.captions === 'vtt') {
-      const cues = captionCues(timeline)
-      if (!cues.length) ctx.warn('None of these slides have speaker notes, so there are no captions.')
-      // The BOM is for Windows players that otherwise read SRT as ANSI.
-      else if (v.captions === 'srt') ctx.add(`${ctx.base}.srt`, `\uFEFF${formatSrt(cues)}`)
-      else ctx.add(`${ctx.base}.vtt`, formatVtt(cues))
-    }
-    ctx.progress(1)
   } finally {
     still?.close()
     if (enc.state !== 'closed') enc.close()
@@ -632,7 +700,17 @@ function videoOptions(container: Container): OptionDef[] {
     secondsOption,
     timingsOption,
     {
+      key: 'files', label: 'Files', type: 'select', default: 'one',
+      choices: [
+        { value: 'one', label: 'One video' },
+        { value: 'slides', label: 'One video per slide' },
+      ],
+      help: 'One per slide makes a separate clip of each slide, as long as that slide stays up and without transitions — for editors and playback kit that take a clip per cue.',
+    },
+    { ...nameOption('{deck}-{nn}'), when: (v) => v.files === 'slides' },
+    {
       key: 'transition', label: 'Transitions', type: 'select', default: 'deck',
+      when: (v) => v.files !== 'slides',
       choices: [
         { value: 'deck', label: 'Where the deck has them' },
         { value: 'fade', label: 'Crossfade every change' },
@@ -643,7 +721,7 @@ function videoOptions(container: Container): OptionDef[] {
     {
       key: 'transitionSeconds', label: 'Crossfade', type: 'number', min: 0, max: 10, step: 0.1, unit: 's', default: 0.5,
       help: 'Added between slides, not taken from their time.',
-      when: (v) => v.transition === 'fade',
+      when: (v) => v.transition === 'fade' && v.files !== 'slides',
     },
     {
       key: 'framing', label: 'Frames', type: 'select', default: 'constant',
@@ -660,7 +738,7 @@ function videoOptions(container: Container): OptionDef[] {
         { value: 'srt', label: 'Speaker notes as .srt' },
         { value: 'vtt', label: 'Speaker notes as .vtt' },
       ],
-      help: 'A subtitle file beside the video: each slide\'s notes for as long as it is up. Slides without notes get no caption.',
+      help: 'A subtitle file beside the video: each slide\'s notes for as long as it is up. Slides without notes get no caption. With one video per slide, a file beside each.',
     },
   ]
 }

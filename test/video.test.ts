@@ -7,7 +7,7 @@ import { frameFor } from '../src/render/sizing'
 import { defaults, type ExportContext, type Values } from '../src/formats/types'
 import {
   bitrateFor, buildTimeline, captionCues, codecCandidates, crossfadeSeconds, cueTime, evenFrame,
-  formatSrt, formatVtt, framePlan, frameUs, gifRepeat, mp4, VIDEO_FORMATS, webm, animatedGif,
+  formatSrt, formatVtt, framePlan, frameUs, gifRepeat, mp4, slideClips, VIDEO_FORMATS, webm, animatedGif,
 } from '../src/formats/video'
 
 const deck = parseDeck(new Uint8Array(readFileSync(resolve(__dirname, 'fixtures', 'sample-16x9.pptx'))))
@@ -69,6 +69,52 @@ describe('buildTimeline — the fixture deck', () => {
     const t = buildTimeline(shown, V(), 25)
     expect(t.shots.find((s) => s.slide.index === 7)!.fade).toBe(40)
     expect(t.frames).toBe(7 * 125 + 75 + 19 + 40) // 0.75 × 25 = 18.75 → 19
+  })
+})
+
+describe('slideClips — one video per slide', () => {
+  const ctx = { base: 'Deck', slides: shown }
+
+  it('makes a clip of each slide, as long as it stays up, with no transition in', () => {
+    const clips = slideClips(ctx, V({ files: 'slides' }), 30)
+    expect(clips.map((c) => c.slide.index)).toEqual([0, 1, 2, 3, 4, 6, 7, 8])
+    expect(clips.map((c) => c.name)).toEqual(['Deck-01', 'Deck-02', 'Deck-03', 'Deck-04', 'Deck-05', 'Deck-07', 'Deck-08', 'Deck-09'])
+    // Slide 7 keeps its 3 s rehearsed timing but not its fade; slide 8 loses its push.
+    expect(clips.map((c) => c.timeline.frames)).toEqual([150, 150, 150, 150, 150, 90, 150, 150])
+    for (const c of clips) {
+      expect(c.timeline.shots).toEqual([{ slide: c.slide, start: 0, fade: 0, end: c.timeline.frames }])
+    }
+  })
+
+  it('has no crossfade even when every change is asked to have one', () => {
+    const clips = slideClips(ctx, V({ files: 'slides', transition: 'fade', transitionSeconds: 2 }), 30)
+    expect(clips.every((c) => c.timeline.shots[0].fade === 0)).toBe(true)
+  })
+
+  it('plans each clip from frame 0 with a keyframe first, and keeps the one-frame tail in minimal framing', () => {
+    const [clip] = slideClips(ctx, V({ files: 'slides' }), 30)
+    const every = [...framePlan(clip.timeline, false, 60)]
+    expect(every).toHaveLength(150)
+    expect(every[0]).toMatchObject({ n: 0, key: true, mix: 1 })
+    expect([...framePlan(clip.timeline, true, 60)].map((p) => [p.n, p.length])).toEqual([[0, 149], [149, 1]])
+  })
+
+  it('times a clip’s caption from its own start', () => {
+    const noted = slideClips(ctx, V({ files: 'slides' }), 30).filter((c) => c.slide.notesText.trim())
+    expect(noted.length).toBeGreaterThan(0)
+    for (const c of noted) {
+      const cues = captionCues(c.timeline)
+      expect(cues).toHaveLength(1)
+      expect(cues[0]).toMatchObject({ start: 0, end: c.timeline.frames / 30 })
+    }
+  })
+
+  it('follows the name pattern, and numbers names that collide', () => {
+    const three = { base: 'Deck', slides: [slide(0, { title: 'Intro' }), slide(1, { title: 'Intro' }), slide(2, { title: 'intro' })] }
+    expect(slideClips(three, V({ name: 'cue {i} {title}' }), 30).map((c) => c.name)).toEqual(['cue 1 intro', 'cue 2 intro', 'cue 3 intro'])
+    // Case-insensitively: macOS and Windows would overwrite one with the other.
+    expect(slideClips(three, V({ name: '{title}' }), 30).map((c) => c.name)).toEqual(['intro', 'intro (2)', 'intro (3)'])
+    expect(slideClips(three, V({ name: '' }), 30).map((c) => c.name)).toEqual(['Deck-01', 'Deck-02', 'Deck-03'])
   })
 })
 
@@ -306,6 +352,20 @@ describe('the formats', () => {
     expect(opt('transitionSeconds').when!(V({ transition: 'deck' }))).toBe(false)
     expect(opt('transitionSeconds').when!(V({ transition: 'cut' }))).toBe(false)
     expect(opt('bitrate').when!(V({ quality: 'custom' }))).toBe(true)
+  })
+
+  it('make one video unless asked for one per slide, which has file names and no transitions', () => {
+    for (const f of [mp4, webm]) {
+      const opt = (k: string) => f.options.find((o) => o.key === k)!
+      const v = (over: Values = {}): Values => ({ ...defaults(f), ...over })
+      expect(defaults(f)).toMatchObject({ files: 'one', name: '{deck}-{nn}' })
+      expect(opt('name').when!(v())).toBe(false)
+      expect(opt('name').when!(v({ files: 'slides' }))).toBe(true)
+      expect(opt('transition').when!(v())).toBe(true)
+      expect(opt('transition').when!(v({ files: 'slides' }))).toBe(false)
+      expect(opt('transitionSeconds').when!(v({ files: 'slides', transition: 'fade' }))).toBe(false)
+    }
+    expect(animatedGif.options.some((o) => o.key === 'files')).toBe(false)
   })
 
   it('cap the GIF at 1920 wide', () => {

@@ -47,6 +47,12 @@ options, press **Export**, and PowerPoint asks where to save the file.
 > was scaled up from PowerPoint's 4030 px ceiling with a note, and no copies were left in the
 > deck. Undo straight after an export brings a copy back, and the next export deleted it. Not
 > tried in PowerPoint for Windows or on the web.
+>
+> **One video per slide (2026-12-07), not yet released:** run in a Chromium browser against the
+> test deck, not yet inside PowerPoint. Eight H.264 MP4s and eight VP9 WebMs came out, one per
+> slide, each as long as its slide stays up (5 s, and 3 s for the slide with a rehearsed
+> timing); ffprobe read them all, ffmpeg decoded them, and the five slides with notes had an
+> `.srt` beside their clip.
 
 ## Install
 
@@ -156,6 +162,9 @@ straight after. Your slides aren't changed and the view doesn't move, but:
 - **Animations.** Every picture-based format shows a slide as it looks with all its builds
   finished. Video and GIF are slides with transitions between them, not a recording of the
   slide show.
+- **Transitions, with one video per slide.** MP4 and WebM can make a separate clip of each
+  slide instead of one video. Each clip is that slide alone for as long as it stays up, so
+  there is nothing for a transition to come from.
 - **Video and sound playing**, except in the HTML5 presentation. See below.
 - **Hidden slides in PowerPoint's PDF.** PowerPoint leaves them out of its PDF, so the vector
   PDF formats can't include them. **PDF — pictures** can.
@@ -561,10 +570,12 @@ H.264, HEVC or AV1 video, timed by the deck or by you. Silent, and each slide as
 | Bitrate (shown when it applies) | 0.2–200 Mbps, default **8** | Used as given, whatever the size or codec. |
 | Seconds per slide | 0.5–600 s, default **5** |  |
 | Use the deck's slide timings where set | on | Slides with a rehearsed or "After" timing stay up that long; the rest get the seconds above. |
-| Transitions | **Where the deck has them** · Crossfade every change · Straight cuts | Every transition is played as a crossfade — a push or a vortex included. "Where the deck has them" keeps each one's own length. |
+| Files | **One video** · One video per slide | One per slide makes a separate clip of each slide, as long as that slide stays up and without transitions — for editors and playback kit that take a clip per cue. |
+| File names (shown when it applies) | default `{deck}-{nn}` | {deck} the file name · {n} slide number · {nn}/{nnn} zero-padded · {title} slide title · {i} position in the export |
+| Transitions (shown when it applies) | **Where the deck has them** · Crossfade every change · Straight cuts | Every transition is played as a crossfade — a push or a vortex included. "Where the deck has them" keeps each one's own length. |
 | Crossfade (shown when it applies) | 0–10 s, default **0.5** | Added between slides, not taken from their time. |
 | Frames | **Every frame** · One per slide | Every frame keeps editors and fussy players happy. One per slide holds each slide as a single long frame — a far smaller file that players are fine with, though editors may complain. |
-| Captions | **None** · Speaker notes as .srt · Speaker notes as .vtt | A subtitle file beside the video: each slide's notes for as long as it is up. Slides without notes get no caption. |
+| Captions | **None** · Speaker notes as .srt · Speaker notes as .vtt | A subtitle file beside the video: each slide's notes for as long as it is up. Slides without notes get no caption. With one video per slide, a file beside each. |
 
 #### WebM (`.webm`)
 
@@ -585,10 +596,12 @@ VP9, VP8 or AV1 for the web. Silent, and each slide as it rests — animations d
 | Bitrate (shown when it applies) | 0.2–200 Mbps, default **8** | Used as given, whatever the size or codec. |
 | Seconds per slide | 0.5–600 s, default **5** |  |
 | Use the deck's slide timings where set | on | Slides with a rehearsed or "After" timing stay up that long; the rest get the seconds above. |
-| Transitions | **Where the deck has them** · Crossfade every change · Straight cuts | Every transition is played as a crossfade — a push or a vortex included. "Where the deck has them" keeps each one's own length. |
+| Files | **One video** · One video per slide | One per slide makes a separate clip of each slide, as long as that slide stays up and without transitions — for editors and playback kit that take a clip per cue. |
+| File names (shown when it applies) | default `{deck}-{nn}` | {deck} the file name · {n} slide number · {nn}/{nnn} zero-padded · {title} slide title · {i} position in the export |
+| Transitions (shown when it applies) | **Where the deck has them** · Crossfade every change · Straight cuts | Every transition is played as a crossfade — a push or a vortex included. "Where the deck has them" keeps each one's own length. |
 | Crossfade (shown when it applies) | 0–10 s, default **0.5** | Added between slides, not taken from their time. |
 | Frames | **Every frame** · One per slide | Every frame keeps editors and fussy players happy. One per slide holds each slide as a single long frame — a far smaller file that players are fine with, though editors may complain. |
-| Captions | **None** · Speaker notes as .srt · Speaker notes as .vtt | A subtitle file beside the video: each slide's notes for as long as it is up. Slides without notes get no caption. |
+| Captions | **None** · Speaker notes as .srt · Speaker notes as .vtt | A subtitle file beside the video: each slide's notes for as long as it is up. Slides without notes get no caption. With one video per slide, a file beside each. |
 
 #### Animated GIF (`.gif`)
 
