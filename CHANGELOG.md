@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+## 0.4.0 — 2026-12-31
+
 **One video per slide** for MP4 and WebM: **Files ▸ One video per slide** makes a separate clip
 of each slide, as long as that slide stays up (its own timing, or the seconds you set), named by
 the same pattern as the picture formats (`{deck}-{nn}` by default). There are no transitions,
@@ -10,6 +12,8 @@ notes. Checked in a Chromium browser with ffprobe and ffmpeg; not yet run inside
 
 New option keys in saved presets: `files` and `name` on MP4 and WebM. `files` defaults to one
 video, so existing presets export as before.
+
+## 0.3.0 — 2026-12-01
 
 **Transparent backgrounds** for PNG, WebP, AVIF, TIFF and TGA: only what's on the slide, with
 an alpha channel, for overlays on video, in media servers and in CG kit. PowerPoint draws a
